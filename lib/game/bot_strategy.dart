@@ -1,8 +1,11 @@
+import 'dart:math';
+
 import '../models/card_type.dart';
 import '../models/game_card.dart';
 import '../models/game_settings.dart';
 import '../models/game_state.dart';
 import 'move_validator.dart';
+import 'typical_round_length.dart';
 
 /// Encapsulates a bot's selected discard card along with a context-aware,
 /// human-like deliberation ("think") delay in milliseconds.
@@ -19,14 +22,21 @@ class BotDecision {
 }
 
 class BotStrategy {
+  static final Random _random = Random();
+
+  /// How often a bot plays an unexpected card in an overlong round.
+  static const double _shakeUpChance = 0.15;
+
   /// Evaluates legal discards for the active bot and returns both the optimal [GameCard]
   /// and a natural, human-like `thinkDelayMs` scaled to the decision's complexity.
   ///
   /// [difficulty] controls how generous the bot is; see [BotDifficulty].
+  /// [random] is only used in overlong rounds (pass a seeded one in tests).
   static BotDecision evaluateDecision({
     required GameState state,
     int baseDelayMs = 1650,
     BotDifficulty difficulty = BotDifficulty.easy,
+    Random? random,
   }) {
     final bot = state.currentPlayer;
     final hand = bot.hand;
@@ -49,8 +59,7 @@ class BotStrategy {
 
     // Deterministic per-bot / per-turn micro-variation (-40ms .. +60ms)
     // so consecutive bots feel organic rather than mechanical.
-    final cadenceJitterMs =
-        (((state.turnCount * 37 + bot.id * 53) % 101) - 40);
+    final cadenceJitterMs = (((state.turnCount * 37 + bot.id * 53) % 101) - 40);
 
     if (legalCards.length == 1) {
       final quickDelay =
@@ -191,7 +200,22 @@ class BotStrategy {
       }
     }
 
-    final chosen = bestCandidate ?? legalCards.first;
+    var chosen = bestCandidate ?? legalCards.first;
+
+    // The scores above can lead every player back to the same position, so a
+    // round could repeat forever. Once it is well past its typical length, bots
+    // sometimes play another card, unless they are about to win.
+    final rng = random ?? _random;
+    if (isOverlong(state) &&
+        !completesWinningSet &&
+        rng.nextDouble() < _shakeUpChance) {
+      final others = legalCards
+          .where((c) =>
+              c.isStartingCard ||
+              (typeCountsInHand[c.type!] ?? 0) < winningSetSize - 1)
+          .toList();
+      if (others.isNotEmpty) chosen = others[rng.nextInt(others.length)];
+    }
     final scoreGap = (bestScore - secondBestScore).abs();
 
     // Determine human-like deliberation factor based on decision difficulty:
@@ -223,6 +247,12 @@ class BotStrategy {
     );
   }
 
+  /// True once a round has lasted 1.5 times its typical length.
+  static bool isOverlong(GameState state) {
+    final typical = typicalRoundTurns[state.totalPlayers];
+    return typical != null && state.turnCount >= typical * 1.5;
+  }
+
   /// Evaluates legal discards for the active bot and chooses the optimal card.
   ///
   /// Guarantees:
@@ -233,7 +263,12 @@ class BotStrategy {
   static GameCard chooseDiscard({
     required GameState state,
     BotDifficulty difficulty = BotDifficulty.easy,
+    Random? random,
   }) {
-    return evaluateDecision(state: state, difficulty: difficulty).discardCard;
+    return evaluateDecision(
+      state: state,
+      difficulty: difficulty,
+      random: random,
+    ).discardCard;
   }
 }

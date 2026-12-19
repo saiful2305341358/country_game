@@ -41,4 +41,6 @@ Publishing to Google Play / the App Store is tracked separately in [RELEASE.md](
 ## From code review (suggestions, keep or delete)
 
 - [ ] Decide the future of the React port in `src/` — keep it in sync with the Flutter app, or remove it.
-- [ ] Speed bonus with many players — the speed bonus counts every player's turns, so in 6–7 player games it almost always falls to the 50-point minimum.
+- [x] Speed bonus with many players — the bonus now compares a round with the typical length for its player count (`typicalRoundTurns`). Before, 5–7 player rounds, and most 4-player rounds, got the 50-point minimum.
+- [ ] Normal and Hard bots play identically — they chose the same card in every one of 136,413 simulated positions, so choosing Hard changes nothing. The "relaxed pivot" turns change the scores but never the chosen card.
+- [x] Rounds that never finish — bots could repeat the same swaps forever, mostly with 5 or 6 players. They now vary their play once a round runs well past its typical length.

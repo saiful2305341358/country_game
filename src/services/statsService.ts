@@ -1,3 +1,4 @@
+import { TYPICAL_ROUND_TURNS } from '../game/gameLogic';
 import { ALL_COUNTRY_TYPES, CountryType, GamePlayer } from '../models/types';
 
 export interface PlayerStatsRecord {
@@ -20,7 +21,8 @@ export function computeRoundPoints(totalPlayers: number, turnCount: number): {
   roundPoints: number;
 } {
   const setBonus = Math.max(3, totalPlayers) * 100;
-  const speedBonus = Math.max(50, 250 - Math.max(0, turnCount) * 10);
+  const typical = TYPICAL_ROUND_TURNS[Math.min(7, Math.max(3, totalPlayers))];
+  const speedBonus = Math.max(50, 250 - Math.round((Math.max(0, turnCount) * 100) / typical));
   return {
     setBonus,
     speedBonus,
