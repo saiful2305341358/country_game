@@ -41,4 +41,4 @@ Publishing to Google Play / the App Store is tracked separately in [RELEASE.md](
 ## From code review (suggestions, keep or delete)
 
 - [ ] Decide the future of the React port in `src/` — keep it in sync with the Flutter app, or remove it.
-- [ ] Speed bonus with many players — the speed bonus counts every player's turns, so in 6–7 player games it almost always falls to the 50-point minimum.
+- [x] Speed bonus with many players — the bonus now compares a round with the typical length for its player count (`StatsService.typicalTurns`). Before, 5–7 player rounds, and most 4-player rounds, got the 50-point minimum.

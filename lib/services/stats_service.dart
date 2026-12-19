@@ -89,13 +89,27 @@ class StatsService extends ChangeNotifier {
   static final StatsService instance = StatsService._internal();
   static const String _storageKey = 'country_game_player_stats_v1';
 
+  /// Typical length of a round in turns (all players together), measured by
+  /// simulating bot games. More players need far more turns, also per player.
+  static const Map<int, int> typicalTurns = {
+    3: 10,
+    4: 24,
+    5: 55,
+    6: 115,
+    7: 170,
+  };
+
+  /// Points for winning a round: 100 per player, plus a speed bonus that starts
+  /// at 250 and drops to 150 at the typical length for [totalPlayers] and to
+  /// the minimum of 50 at twice that length.
   static ({int setBonus, int speedBonus, int roundPoints}) computeRoundPoints({
     required int totalPlayers,
     required int turnCount,
   }) {
     final setBonus = (totalPlayers < 3 ? 3 : totalPlayers) * 100;
     final clampedTurns = turnCount < 0 ? 0 : turnCount;
-    final rawSpeed = 250 - clampedTurns * 10;
+    final typical = typicalTurns[totalPlayers.clamp(3, 7)]!;
+    final rawSpeed = 250 - (clampedTurns * 100 / typical).round();
     final speedBonus = rawSpeed < 50 ? 50 : rawSpeed;
     return (
       setBonus: setBonus,
