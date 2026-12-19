@@ -96,6 +96,18 @@ $$;
 
 -- ---------------------------------------------------------------- room actions
 
+-- Closes rooms that nobody has used for 12 hours (freeing their codes) and
+-- deletes rooms that have been closed for a day, with their players, hands and
+-- moves. Runs every hour (see "scheduled cleanup") and when a room is created.
+create or replace function public.cleanup_rooms()
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  update public.rooms set status = 'closed'
+   where status <> 'closed' and updated_at < now() - interval '12 hours';
+  delete from public.rooms
+   where status = 'closed' and updated_at < now() - interval '1 day';
+end $$;
+
 -- Creates a room with a free 3-digit code and adds the caller as host.
 create or replace function public.create_room(p_name text)
 returns public.rooms language plpgsql security definer set search_path = '' as $$
@@ -107,13 +119,10 @@ begin
   if v_uid is null then raise exception 'NOT_SIGNED_IN'; end if;
   if v_name = '' then raise exception 'NAME_REQUIRED'; end if;
 
-  -- Housekeeping: close abandoned rooms and this host's previous rooms,
-  -- and delete rooms that have been closed for a day.
+  perform public.cleanup_rooms();
+  -- A player hosts one room at a time.
   update public.rooms set status = 'closed'
-   where status <> 'closed'
-     and (updated_at < now() - interval '12 hours' or host_id = v_uid);
-  delete from public.rooms
-   where status = 'closed' and updated_at < now() - interval '1 day';
+   where status <> 'closed' and host_id = v_uid;
 
   for i in 1..60 loop
     begin
@@ -264,6 +273,9 @@ grant execute on function public.create_room(text), public.join_room(text, text)
   public.is_room_member(uuid), public.is_room_host(uuid)
   to authenticated;
 
+-- Only the scheduled job and create_room run the cleanup, never a phone.
+revoke execute on function public.cleanup_rooms() from public, anon, authenticated;
+
 -- ---------------------------------------------------------------- realtime
 
 -- Push row changes of these tables to subscribed phones.
@@ -279,6 +291,13 @@ begin
     end if;
   end loop;
 end $$;
+
+-- ---------------------------------------------------------------- scheduled cleanup
+
+-- Every hour. Scheduling the same name again replaces the job. To check it:
+--   select * from cron.job_run_details order by start_time desc limit 5;
+create extension if not exists pg_cron with schema pg_catalog;
+select cron.schedule('cleanup-rooms', '17 * * * *', 'select public.cleanup_rooms()');
 
 -- Let the API see new tables and functions right away.
 notify pgrst, 'reload schema';

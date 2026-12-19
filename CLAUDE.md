@@ -55,6 +55,7 @@ npm run lint                          # tsc --noEmit
 - **Offline players:** `RoomMember.connected` drives the OFFLINE tag in the lobby and the notice at the table (`RoomSession.disconnectedPlayers`). Nearby rooms set it from the socket; Internet rooms use Supabase Realtime presence on the room channel (`PresenceTracker`, with a 4 s grace). Only nearby rooms remove a player who stays offline.
 - `GameStateCodec` serializes `GameState` to JSON. When `GameState`, `GamePlayer` or `GameCard` gain fields, update the codec (and `SeatView`) too.
 - Database schema, RLS policies and the `create_room` / `join_room` / `leave_room` functions live in `supabase/rooms.sql`; it is idempotent and is run by hand in the Supabase SQL Editor. Project URL and publishable key are in `lib/online/supabase_config.dart` (never a secret / service_role key).
+- Old rooms: `cleanup_rooms()` closes rooms idle for 12 h and deletes rooms closed for a day. It runs hourly through `pg_cron` and at the start of `create_room`; phones cannot call it.
 - Supabase Dart `.order()` defaults to **descending**; always pass `ascending: true` where order matters.
 - Network tests live in `tool/`, outside `test/`, so `flutter test` stays offline:
   - `flutter test tool/online_e2e_test.dart`: simulated phones play full rounds against the real project.
