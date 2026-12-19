@@ -1,3 +1,4 @@
+import { TYPICAL_ROUND_TURNS } from '../game/gameLogic';
 import { ALL_COUNTRY_TYPES, CountryType, GamePlayer } from '../models/types';
 
 export interface PlayerStatsRecord {
@@ -14,17 +15,13 @@ export interface PlayerStatsRecord {
 const STORAGE_KEY = 'country_game_player_stats_v1';
 const TUTORIAL_STORAGE_KEY = 'country_game_tutorial_seen_v1';
 
-// Typical round length in turns by player count. Keep in sync with
-// StatsService.typicalTurns in lib/services/stats_service.dart.
-const TYPICAL_TURNS: Record<number, number> = { 3: 10, 4: 24, 5: 55, 6: 115, 7: 170 };
-
 export function computeRoundPoints(totalPlayers: number, turnCount: number): {
   setBonus: number;
   speedBonus: number;
   roundPoints: number;
 } {
   const setBonus = Math.max(3, totalPlayers) * 100;
-  const typical = TYPICAL_TURNS[Math.min(7, Math.max(3, totalPlayers))];
+  const typical = TYPICAL_ROUND_TURNS[Math.min(7, Math.max(3, totalPlayers))];
   const speedBonus = Math.max(50, 250 - Math.round((Math.max(0, turnCount) * 100) / typical));
   return {
     setBonus,

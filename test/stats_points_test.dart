@@ -1,3 +1,4 @@
+import 'package:country_game/game/typical_round_length.dart';
 import 'package:country_game/services/stats_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -9,7 +10,7 @@ void main() {
 
   test('a typical round earns the same speed bonus at every player count', () {
     for (int n = 3; n <= 7; n++) {
-      final typical = StatsService.typicalTurns[n]!;
+      final typical = typicalRoundTurns[n]!;
       expect(speed(n, typical), 150, reason: '$n players, typical');
       expect(speed(n, typical ~/ 2), greaterThan(190), reason: '$n, fast');
       expect(speed(n, typical * 2), 50, reason: '$n players, slow');

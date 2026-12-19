@@ -13,6 +13,13 @@ import {
   PlayedCardHistoryEntry,
 } from '../models/types';
 
+// Typical round length in turns by player count. Keep in sync with
+// lib/game/typical_round_length.dart.
+export const TYPICAL_ROUND_TURNS: Record<number, number> = { 3: 10, 4: 24, 5: 55, 6: 115, 7: 170 };
+
+// How often a bot plays an unexpected card in an overlong round.
+const SHAKE_UP_CHANCE = 0.15;
+
 const WESTERN_FEMALE_NAMES = [
   'Sophia',
   'Eleanor',
@@ -390,7 +397,19 @@ export function evaluateBotDecision(state: GameState, baseDelayMs = 1650): BotDe
     }
   }
 
-  const chosen = bestCandidate ?? legalCards[0];
+  let chosen = bestCandidate ?? legalCards[0];
+
+  // The scores above can lead every player back to the same position, so a round
+  // could repeat forever. Once it is well past its typical length, bots sometimes
+  // play another card, unless they are about to win.
+  const isOverlong = state.turnCount >= TYPICAL_ROUND_TURNS[state.totalPlayers] * 1.5;
+  if (isOverlong && !completesWinningSet && Math.random() < SHAKE_UP_CHANCE) {
+    const others = legalCards.filter(
+      (c) => c.isStartingCard || (typeCountsInHand[c.type!] ?? 0) < winningSetSize - 1
+    );
+    if (others.length > 0) chosen = others[Math.floor(Math.random() * others.length)];
+  }
+
   const scoreGap = Math.abs(bestScore - secondBestScore);
 
   const isBreakingPair =
