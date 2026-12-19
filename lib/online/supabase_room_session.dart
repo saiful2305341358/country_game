@@ -99,6 +99,8 @@ class SupabaseRoomSession extends RoomSession {
   String? _error;
   List<RoomMember> _members = const [];
   final Map<String, String> _knownNames = {};
+  int _membersRequested = 0;
+  int _membersApplied = 0;
 
   bool _submitting = false;
   int? _submittedTurn;
@@ -299,6 +301,17 @@ class SupabaseRoomSession extends RoomSession {
         callback: (payload) => _enqueueHostMove(payload.newRecord),
       );
     }
+    // `subscribed` (below) only means the channel is open. The server reports
+    // separately when it has started listening for database changes, which can
+    // take a second or more; changes made before that are never pushed, so catch
+    // up on them now.
+    channel.onSystemEvents((payload) {
+      if (payload is Map &&
+          payload['extension'] == 'postgres_changes' &&
+          payload['status'] == 'ok') {
+        _refreshAll();
+      }
+    });
     channel.subscribe((status, error) {
       if (status == RealtimeSubscribeStatus.subscribed) {
         // (Re)connected: catch up on anything missed while disconnected.
@@ -377,6 +390,7 @@ class SupabaseRoomSession extends RoomSession {
   }
 
   Future<void> _refreshMembers() async {
+    final request = ++_membersRequested;
     try {
       final rows = await _db
           .from('room_members')
@@ -384,6 +398,9 @@ class SupabaseRoomSession extends RoomSession {
           .eq('room_id', _roomId)
           .isFilter('left_at', null)
           .order('joined_at', ascending: true);
+      // Replies can arrive out of order: never replace a newer list.
+      if (request < _membersApplied) return;
+      _membersApplied = request;
       final previous = _members;
       _members = rows
           .map((r) => RoomMember(
