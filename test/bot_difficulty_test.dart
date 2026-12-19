@@ -47,6 +47,20 @@ int personWins(int players, BotDifficulty difficulty, {int rounds = 400}) {
 }
 
 void main() {
+  test('people win most often on Easy', () {
+    for (final players in [4, 5, 6, 7]) {
+      final easy = personWins(players, BotDifficulty.easy);
+      final normal = personWins(players, BotDifficulty.normal);
+      expect(easy, greaterThan(normal * 1.15),
+          reason: '$players players: $easy wins on Easy, $normal on Normal');
+    }
+    // 3-player rounds are too short for the level to matter much.
+    final easy = personWins(3, BotDifficulty.easy);
+    final hard = personWins(3, BotDifficulty.hard);
+    expect(easy, greaterThan(hard * 0.85),
+        reason: '3 players: $easy wins on Easy, $hard on Hard');
+  });
+
   test('people win clearly more often on Normal than on Hard', () {
     for (final players in [5, 6, 7]) {
       final normal = personWins(players, BotDifficulty.normal);

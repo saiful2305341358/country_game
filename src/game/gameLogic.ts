@@ -275,12 +275,15 @@ export function evaluateBotDecision(state: GameState, baseDelayMs = 1650): BotDe
   const tableCard = state.tableCard;
   const typeCountsInHand = getPlayerOrdinaryTypeCounts(bot);
 
-  // Identify the human player's primary country so bots avoid hoarding it
-  // and naturally circulate those cards onto the table for a more approachable experience.
+  // When the human plays next, find the country they are collecting so the bot can
+  // put such a card on the table for them. If another bot plays next it would take
+  // the card instead, which makes the game harder.
+  const isHumanNext =
+    (state.currentTurnPlayerIndex + 1) % state.totalPlayers === 0;
   const humanPlayer = state.players.find((p) => p.isHuman) ?? null;
   let humanTargetType: CountryType | null = null;
   let humanMaxCount = 0;
-  if (humanPlayer) {
+  if (isHumanNext && humanPlayer) {
     const humanCounts = getPlayerOrdinaryTypeCounts(humanPlayer);
     for (const [typeKey, countVal] of Object.entries(humanCounts)) {
       const type = typeKey as CountryType;
@@ -298,8 +301,6 @@ export function evaluateBotDecision(state: GameState, baseDelayMs = 1650): BotDe
     }
   }
 
-  const isHumanNext =
-    (state.currentTurnPlayerIndex + 1) % state.totalPlayers === 0;
   const isRelaxedPivotTurn = (state.turnCount + bot.id) % 2 === 0;
 
   let targetType: CountryType | null = null;
@@ -351,9 +352,8 @@ export function evaluateBotDecision(state: GameState, baseDelayMs = 1650): BotDe
         cType === humanTargetType &&
         count < winningSetSize - 1
       ) {
-        // Friendly circulation: bots release cards belonging to the human's primary country
-        // rather than locking them up, especially when the human player acts next.
-        score += isHumanNext ? 145.0 : 75.0;
+        // Friendly circulation: pass the human a card of their country.
+        score += 145.0;
       } else if (cType === targetType) {
         if (isRelaxedPivotTurn && !completesWinningSet && count >= 2) {
           // Occasional casual pivot so bots do not race to N-of-a-kind at perfect speed
@@ -399,14 +399,20 @@ export function evaluateBotDecision(state: GameState, baseDelayMs = 1650): BotDe
 
   let chosen = bestCandidate ?? legalCards[0];
 
-  // The scores above can lead every player back to the same position, so a round
-  // could repeat forever. Once it is well past its typical length, bots sometimes
-  // play another card, unless they are about to win.
+  // Sometimes a bot plays another card instead, unless it can win now.
   const isOverlong = state.turnCount >= TYPICAL_ROUND_TURNS[state.totalPlayers] * 1.5;
-  if (isOverlong && !completesWinningSet && Math.random() < SHAKE_UP_CHANCE) {
-    const others = legalCards.filter(
-      (c) => c.isStartingCard || (typeCountsInHand[c.type!] ?? 0) < winningSetSize - 1
-    );
+  if (!completesWinningSet) {
+    let others: GameCard[] = [];
+    if (Math.random() < 1.5 / state.totalPlayers) {
+      // A mistake, as on the Flutter app's Easy level.
+      others = legalCards.filter((c) => c.id !== chosen.id);
+    } else if (isOverlong && Math.random() < SHAKE_UP_CHANCE) {
+      // The scores can lead every player back to the same position, so a round
+      // could repeat forever. Vary the play once it is well past its typical length.
+      others = legalCards.filter(
+        (c) => c.isStartingCard || (typeCountsInHand[c.type!] ?? 0) < winningSetSize - 1
+      );
+    }
     if (others.length > 0) chosen = others[Math.floor(Math.random() * others.length)];
   }
 
