@@ -67,7 +67,7 @@ void main() {
     expect(picks(typicalRoundTurns[5]! * 2).length, greaterThan(1));
   });
 
-  test('an overlong round never makes a bot miss its win', () {
+  test('bots never miss a win, even when they vary their play', () {
     final start = newRound(3, 1);
     final target = start.activeTypes[0];
     final other = start.activeTypes[1];
@@ -85,8 +85,14 @@ void main() {
       turnCount: 500,
     );
     for (int i = 0; i < 200; i++) {
-      final pick = BotStrategy.chooseDiscard(state: state, random: Random(i));
-      expect(pick.type, other);
+      for (final difficulty in BotDifficulty.values) {
+        final pick = BotStrategy.chooseDiscard(
+          state: state,
+          difficulty: difficulty,
+          random: Random(i),
+        );
+        expect(pick.type, other);
+      }
     }
   });
 }
