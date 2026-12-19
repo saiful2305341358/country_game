@@ -14,7 +14,7 @@ class RoomMember {
   final String name;
   final DateTime joinedAt;
 
-  /// False while the player's phone is reconnecting (nearby rooms only).
+  /// False while the player's phone has lost its connection.
   final bool connected;
 
   const RoomMember({
@@ -77,6 +77,15 @@ abstract class RoomSession extends ChangeNotifier {
   /// Members waiting to be dealt in from the next round.
   List<RoomMember> get waitingMembers => status == RoomStatus.playing
       ? members.where((m) => !seats.contains(m.userId)).toList()
+      : const [];
+
+  /// Players of the current round, other than this one, whose phones have lost
+  /// their connection.
+  List<RoomMember> get disconnectedPlayers => status == RoomStatus.playing
+      ? members
+          .where((m) =>
+              !m.connected && m.userId != myUserId && seats.contains(m.userId))
+          .toList()
       : const [];
 
   bool get canStartRound =>

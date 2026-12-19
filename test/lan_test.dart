@@ -197,6 +197,7 @@ void main() {
       bea.debugDropConnection();
       await waitFor('host sees Bea offline',
           () => !host.members.firstWhere((m) => m.name == 'Bea').connected);
+      expect(host.disconnectedPlayers.map((m) => m.name), ['Bea']);
       await waitFor('Bea reconnected',
           () => host.members.firstWhere((m) => m.name == 'Bea').connected,
           timeout: const Duration(seconds: 15));
