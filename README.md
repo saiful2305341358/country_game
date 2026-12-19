@@ -12,7 +12,7 @@ An offline, landscape card-trading game for 3 to 7 players (you plus bots), buil
 
 Bot difficulty is chosen in **Settings** (see `lib/game/bot_strategy.dart`):
 
-- **Easy** (default): bots release cards of the country you are collecting and occasionally pause their own collecting. To do this they look at your hand.
+- **Easy** (default): the bot that plays just before you passes you cards of the country you are collecting (it looks at your hand to do this), and bots make mistakes more often than on Normal.
 - **Normal**: bots only see their own hand and play for themselves, but sometimes make a mistake and give up a good card.
 - **Hard**: bots always pursue their strongest set.
 

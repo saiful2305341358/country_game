@@ -2,8 +2,9 @@ import 'package:flutter/foundation.dart';
 
 /// How hard the bots play.
 enum BotDifficulty {
-  /// Bots release cards of the country you are collecting and sometimes
-  /// pause their own set-building. To do this they look at your hand.
+  /// A bot that plays just before you passes you cards of the country you are
+  /// collecting (it looks at your hand for this). Bots also make mistakes, 1.5
+  /// times as often as on Normal.
   easy,
 
   /// Bots play for themselves only (no help, no peeking at your hand), but

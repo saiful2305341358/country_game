@@ -31,7 +31,7 @@ class BotStrategy {
   /// and a natural, human-like `thinkDelayMs` scaled to the decision's complexity.
   ///
   /// [difficulty] controls how generous the bot is; see [BotDifficulty].
-  /// [random] decides when a bot makes a mistake on Normal or varies its play in
+  /// [random] decides when a bot makes a mistake on Easy or Normal, or varies its play in
   /// an overlong round (pass a seeded one in tests).
   static BotDecision evaluateDecision({
     required GameState state,
@@ -75,13 +75,16 @@ class BotStrategy {
     final tableCard = state.tableCard;
     final typeCountsInHand = bot.ordinaryTypeCounts;
 
-    // Easy only: identify the human player's primary country so bots avoid hoarding it
-    // and naturally circulate those cards onto the table for a more approachable experience.
+    // Easy only: when the human plays next, find the country they are collecting
+    // so the bot can put such a card on the table for them. If another bot plays
+    // next it would take the card instead, which makes the game harder.
     // This is the only place a bot reads another player's hand.
+    final bool isHumanNext =
+        ((state.currentTurnPlayerIndex + 1) % state.totalPlayers) == 0;
     CountryType? humanTargetType;
     int humanMaxCount = 0;
     for (final p in state.players) {
-      if (difficulty == BotDifficulty.easy && p.isHuman) {
+      if (difficulty == BotDifficulty.easy && isHumanNext && p.isHuman) {
         final humanCounts = p.ordinaryTypeCounts;
         for (final entry in humanCounts.entries) {
           if (entry.value > humanMaxCount ||
@@ -95,8 +98,6 @@ class BotStrategy {
       }
     }
 
-    final bool isHumanNext =
-        ((state.currentTurnPlayerIndex + 1) % state.totalPlayers) == 0;
     // Easy/Normal: on alternate turns bots go easy on their own set-building.
     final bool isRelaxedPivotTurn = difficulty != BotDifficulty.hard &&
         ((state.turnCount + bot.id) % 2) == 0;
@@ -153,9 +154,8 @@ class BotStrategy {
         } else if (humanTargetType != null &&
             cType == humanTargetType &&
             count < (winningSetSize - 1)) {
-          // Friendly circulation: bots release cards belonging to the human's primary country
-          // rather than locking them up, especially when the human player acts next.
-          score += isHumanNext ? 145.0 : 75.0;
+          // Friendly circulation: pass the human a card of their country.
+          score += 145.0;
         } else if (cType == targetType) {
           if (isRelaxedPivotTurn && !completesWinningSet && count >= 2) {
             // Occasional casual pivot so bots do not race to N-of-a-kind at perfect speed
@@ -208,10 +208,9 @@ class BotStrategy {
     final List<GameCard> others;
     if (completesWinningSet) {
       others = const [];
-    } else if (difficulty == BotDifficulty.normal &&
-        rng.nextDouble() < 1 / state.totalPlayers) {
-      // Normal bots make mistakes, which is what sets them apart from Hard (the
-      // relaxed turns above hardly ever change the choice). Less often with more
+    } else if (rng.nextDouble() < _mistakeChance(difficulty, state)) {
+      // Easy and Normal bots make mistakes; that is what sets Normal apart from
+      // Hard (the relaxed turns above hardly ever change the choice). Less often with more
       // players: those rounds are longer, and with more mistakes some would
       // hardly end.
       others = legalCards.where((c) => c != chosen).toList();
@@ -258,6 +257,13 @@ class BotStrategy {
       isHesitantChoice: isCloseCall,
     );
   }
+
+  static double _mistakeChance(BotDifficulty difficulty, GameState state) =>
+      switch (difficulty) {
+        BotDifficulty.easy => 1.5 / state.totalPlayers,
+        BotDifficulty.normal => 1 / state.totalPlayers,
+        BotDifficulty.hard => 0,
+      };
 
   /// True once a round has lasted 1.5 times its typical length.
   static bool isOverlong(GameState state) {
