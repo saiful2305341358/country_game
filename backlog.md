@@ -42,5 +42,6 @@ Publishing to Google Play / the App Store is tracked separately in [RELEASE.md](
 
 - [ ] Decide the future of the React port in `src/` — keep it in sync with the Flutter app, or remove it.
 - [x] Speed bonus with many players — the bonus now compares a round with the typical length for its player count (`typicalRoundTurns`). Before, 5–7 player rounds, and most 4-player rounds, got the 50-point minimum.
-- [ ] Normal and Hard bots play identically — they chose the same card in every one of 136,413 simulated positions, so choosing Hard changes nothing. The "relaxed pivot" turns change the scores but never the chosen card.
+- [x] Normal and Hard bots played identically — Normal bots now make a mistake about one turn in N (N players). People win clearly more often on Normal than on Hard with 5–7 players; with 3–4 players rounds are so short that it makes little difference.
+- [ ] Easy is not the easiest with 3 to 5 players — in simulations people win less often on Easy than on Normal there (4 players: about 10% against 35%), probably because the cards bots release also help the other bots.
 - [x] Rounds that never finish — bots could repeat the same swaps forever, mostly with 5 or 6 players. They now vary their play once a round runs well past its typical length.

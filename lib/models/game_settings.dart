@@ -7,7 +7,7 @@ enum BotDifficulty {
   easy,
 
   /// Bots play for themselves only (no help, no peeking at your hand), but
-  /// still sometimes pause their own set-building.
+  /// sometimes make a mistake: about one turn in N with N players.
   normal,
 
   /// Bots always pursue their strongest set.

@@ -31,7 +31,8 @@ class BotStrategy {
   /// and a natural, human-like `thinkDelayMs` scaled to the decision's complexity.
   ///
   /// [difficulty] controls how generous the bot is; see [BotDifficulty].
-  /// [random] is only used in overlong rounds (pass a seeded one in tests).
+  /// [random] decides when a bot makes a mistake on Normal or varies its play in
+  /// an overlong round (pass a seeded one in tests).
   static BotDecision evaluateDecision({
     required GameState state,
     int baseDelayMs = 1650,
@@ -202,20 +203,31 @@ class BotStrategy {
 
     var chosen = bestCandidate ?? legalCards.first;
 
-    // The scores above can lead every player back to the same position, so a
-    // round could repeat forever. Once it is well past its typical length, bots
-    // sometimes play another card, unless they are about to win.
+    // Sometimes a bot plays another card instead, unless it can win now.
     final rng = random ?? _random;
-    if (isOverlong(state) &&
-        !completesWinningSet &&
-        rng.nextDouble() < _shakeUpChance) {
-      final others = legalCards
+    final List<GameCard> others;
+    if (completesWinningSet) {
+      others = const [];
+    } else if (difficulty == BotDifficulty.normal &&
+        rng.nextDouble() < 1 / state.totalPlayers) {
+      // Normal bots make mistakes, which is what sets them apart from Hard (the
+      // relaxed turns above hardly ever change the choice). Less often with more
+      // players: those rounds are longer, and with more mistakes some would
+      // hardly end.
+      others = legalCards.where((c) => c != chosen).toList();
+    } else if (isOverlong(state) && rng.nextDouble() < _shakeUpChance) {
+      // The scores can lead every player back to the same position, so a round
+      // could repeat forever. Vary the play once it is well past its typical
+      // length.
+      others = legalCards
           .where((c) =>
               c.isStartingCard ||
               (typeCountsInHand[c.type!] ?? 0) < winningSetSize - 1)
           .toList();
-      if (others.isNotEmpty) chosen = others[rng.nextInt(others.length)];
+    } else {
+      others = const [];
     }
+    if (others.isNotEmpty) chosen = others[rng.nextInt(others.length)];
     final scoreGap = (bestScore - secondBestScore).abs();
 
     // Determine human-like deliberation factor based on decision difficulty:

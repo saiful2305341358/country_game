@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:country_game/models/card_type.dart';
 import 'package:country_game/models/game_card.dart';
@@ -11,6 +13,16 @@ import 'package:country_game/game/winner_detector.dart';
 import 'package:country_game/game/bot_strategy.dart';
 import 'package:country_game/game/game_engine.dart';
 import 'package:country_game/services/settings_store.dart';
+
+/// Keeps Normal bots from making a mistake.
+class _NoMistakes implements Random {
+  @override
+  double nextDouble() => 0.999;
+  @override
+  int nextInt(int max) => 0;
+  @override
+  bool nextBool() => false;
+}
 
 void main() {
   group('1-3: Initialization & Dynamic Winning Set Size for 3, 4, 5, 6 players', () {
@@ -498,7 +510,11 @@ void main() {
     test('Easy releases the human\'s country; Normal and Hard keep their pair', () {
       final state = buildState();
       GameCard pick(BotDifficulty d) =>
-          BotStrategy.chooseDiscard(state: state, difficulty: d);
+          BotStrategy.chooseDiscard(
+            state: state,
+            difficulty: d,
+            random: _NoMistakes(),
+          );
 
       expect(pick(BotDifficulty.easy).type, equals(CountryType.japan));
       expect(pick(BotDifficulty.normal).type, isNot(CountryType.japan));

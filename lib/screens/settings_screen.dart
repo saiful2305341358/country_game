@@ -445,7 +445,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   static String _difficultyDescription(BotDifficulty difficulty) =>
       switch (difficulty) {
         BotDifficulty.easy => 'Bots pass you cards you are collecting',
-        BotDifficulty.normal => 'Bots play for themselves',
+        BotDifficulty.normal => 'Bots play well but make mistakes',
         BotDifficulty.hard => 'Bots always chase their best set',
       };
 
