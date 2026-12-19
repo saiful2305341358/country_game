@@ -5,6 +5,7 @@ import 'package:country_game/game/bot_strategy.dart';
 import 'package:country_game/models/game_settings.dart';
 import 'package:country_game/models/game_state.dart';
 import 'package:country_game/online/game_state_codec.dart';
+import 'package:country_game/online/hidden_hands.dart';
 import 'package:country_game/online/host_referee.dart';
 import 'package:country_game/online/seat_view.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -155,6 +156,59 @@ void main() {
       expect(SeatView.forSeat(s, w).statusMessage, contains('You collected'));
       final other = (w + 1) % 3;
       expect(SeatView.forSeat(s, other).winner!.name, s.players[w].name);
+    });
+  });
+
+  group('HiddenHands', () {
+    List<List<String>> handIds(GameState s) =>
+        [for (final p in s.players) p.hand.map((c) => c.id).toList()];
+
+    test('encoded state contains only the hand of the receiving seat', () {
+      final s = HostReferee.startRound(names, random: Random(8));
+      for (final int? seat in [null, 0, 3]) {
+        final sent = jsonEncode(
+            GameStateCodec.encode(HiddenHands.hide(s, exceptSeat: seat)));
+        for (final p in s.players) {
+          for (final c in p.hand) {
+            expect(sent.contains('"${c.id}"'), p.id == seat);
+          }
+        }
+        final got =
+            GameStateCodec.decode(jsonDecode(sent) as Map<String, dynamic>);
+        expect(got.players.every((p) => p.hand.length == 5), isTrue);
+      }
+    });
+
+    test('known hands follow the public moves for a whole round', () {
+      var full =
+          HostReferee.startRound(names.take(4).toList(), random: Random(9));
+      var host = full;
+      final phones = [
+        for (int i = 0; i < 4; i++) HiddenHands.hide(full, exceptSeat: i),
+      ];
+      for (int i = 0; i < 3000 && !full.isGameOver; i++) {
+        full = playOne(full);
+        final shared = HiddenHands.hide(full);
+        host = HiddenHands.carryOver(host, shared)!;
+        expect(handIds(host), handIds(full));
+        for (int seat = 0; seat < 4; seat++) {
+          phones[seat] = HiddenHands.carryOver(phones[seat], shared)!;
+          expect(handIds(phones[seat]),
+              handIds(HiddenHands.hide(full, exceptSeat: seat)));
+        }
+      }
+      expect(full.isGameOver, isTrue);
+      expect(host.winner!.hand, full.winner!.hand);
+    });
+
+    test('a missed or older turn cannot be carried over', () {
+      final s0 = HostReferee.startRound(names, random: Random(10));
+      final s1 = playOne(s0);
+      final s2 = playOne(s1);
+      expect(HiddenHands.carryOver(s0, HiddenHands.hide(s2)), isNull);
+      expect(HiddenHands.carryOver(s1, HiddenHands.hide(s0)), isNull);
+      expect(handIds(HiddenHands.carryOver(s1, HiddenHands.hide(s1))!),
+          handIds(s1));
     });
   });
 

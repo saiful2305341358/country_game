@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/game_card.dart';
 import '../models/game_state.dart';
 import 'game_state_codec.dart';
+import 'hidden_hands.dart';
 import 'host_referee.dart';
 import 'room_session.dart';
 import 'supabase_config.dart';
@@ -71,8 +72,18 @@ String friendlyRoomError(Object error) {
 /// A room shared through Supabase. The host's phone is the referee: it reads
 /// move requests from `room_moves`, applies them with [HostReferee] and writes
 /// the new state to `rooms.state`, which every phone receives in real time.
+///
+/// `rooms.state` has every hand hidden. The real hands are in `room_hands`,
+/// where a player can read only their own row (the host can read all of them).
+/// They are fetched when a round starts or after missed updates; in between,
+/// [HiddenHands.carryOver] keeps the known hands up to date.
 class SupabaseRoomSession extends RoomSession {
   static const Duration _moveTimeout = Duration(seconds: 10);
+
+  /// The room together with the hands this phone may see, read in one query so
+  /// both are from the same turn.
+  static const String _roomColumns =
+      '*, room_hands(user_id, round, turn, hand)';
 
   final SupabaseClient _db;
   final String _roomId;
@@ -181,13 +192,11 @@ class SupabaseRoomSession extends RoomSession {
     final players = List<RoomMember>.of(_members);
     try {
       final state = HostReferee.startRound(players.map((m) => m.name).toList());
-      await _updateRoom({
-        'status': 'playing',
-        'round': _round + 1,
-        'seats': players.map((m) => m.userId).toList(),
-        'state': GameStateCodec.encode(state),
-        'notice': null,
-      });
+      await _publishRound(
+        state,
+        round: _round + 1,
+        seats: players.map((m) => m.userId).toList(),
+      );
     } catch (e) {
       _fail(friendlyRoomError(e));
     }
@@ -272,7 +281,7 @@ class SupabaseRoomSession extends RoomSession {
         schema: 'public',
         table: 'rooms',
         filter: byRoom('id'),
-        callback: (payload) => _onRoomRow(payload.newRecord),
+        callback: (payload) => _onRoomPushed(payload.newRecord),
       )
       ..onPostgresChanges(
         event: PostgresChangeEvent.all,
@@ -312,17 +321,54 @@ class SupabaseRoomSession extends RoomSession {
     }
   }
 
+  /// Handles a room row pushed in real time. It never contains hands, so when
+  /// they cannot be worked out (new round, missed update) the room is fetched.
+  void _onRoomPushed(Map<String, dynamic> row) {
+    if (row.isEmpty || row['id'] != _roomId || _isOutdated(row)) return;
+    if (_status == RoomStatus.closed) return;
+    if (_resolveState(row).handsMissing) {
+      _fetchRoomWithRetry();
+    } else {
+      _onRoomRow(row);
+    }
+  }
+
+  Future<void> _fetchRoomWithRetry() async {
+    for (int attempt = 1; !_disposed; attempt++) {
+      try {
+        await _fetchRoom();
+        return;
+      } catch (e) {
+        if (attempt == 3) {
+          _fail(friendlyRoomError(e));
+          return;
+        }
+        await Future<void>.delayed(Duration(seconds: attempt));
+      }
+    }
+  }
+
+  /// Returns false when the room is no longer visible to this phone.
+  Future<bool> _fetchRoom() async {
+    final row = await _db
+        .from('rooms')
+        .select(_roomColumns)
+        .eq('id', _roomId)
+        .maybeSingle();
+    if (_status == RoomStatus.closed) return false; // left while fetching
+    if (row == null) {
+      // The room was closed or we were removed.
+      _status = RoomStatus.closed;
+      _notify();
+      return false;
+    }
+    _onRoomRow(row);
+    return true;
+  }
+
   Future<void> _refreshAll() async {
     try {
-      final row =
-          await _db.from('rooms').select().eq('id', _roomId).maybeSingle();
-      if (row == null) {
-        // No longer visible: the room was closed or we were removed.
-        _status = RoomStatus.closed;
-        _notify();
-        return;
-      }
-      _onRoomRow(row);
+      if (!await _fetchRoom()) return;
       await _refreshMembers();
       if (isHost) await _catchUpMoves();
     } catch (e) {
@@ -368,7 +414,7 @@ class SupabaseRoomSession extends RoomSession {
   }
 
   void _onRoomRow(Map<String, dynamic> row) {
-    if (row.isEmpty || row['id'] != _roomId) return;
+    if (row.isEmpty || row['id'] != _roomId || _isOutdated(row)) return;
     _applyRoomRow(row);
     final s = _state;
     if (_submitting && (s == null || s.turnCount != _submittedTurn)) {
@@ -377,7 +423,66 @@ class SupabaseRoomSession extends RoomSession {
     _notify();
   }
 
+  /// True when [row] is older than what this phone already shows (a slow
+  /// response can arrive after a newer real-time update).
+  bool _isOutdated(Map<String, dynamic> row) {
+    final round = row['round'] as int? ?? _round;
+    if (round != _round) return round < _round;
+    final raw = row['state'];
+    final turn = raw is Map<String, dynamic> ? raw['turnCount'] : null;
+    final current = _state;
+    return current != null && turn is int && turn < current.turnCount;
+  }
+
+  /// Decodes the round in [row] and fills in the hands this phone may see.
+  ///
+  /// `handsMissing` is true when a hand this phone needs (its own; every hand
+  /// for the host) is neither in [row] nor known from the current state.
+  ({GameState? state, String? error, bool handsMissing}) _resolveState(
+    Map<String, dynamic> row,
+  ) {
+    final raw = row['state'];
+    if (raw is! Map<String, dynamic>) {
+      return (state: null, error: null, handsMissing: false);
+    }
+    try {
+      var state = GameStateCodec.decode(raw);
+      final round = row['round'] as int? ?? _round;
+      final seats = (row['seats'] as List? ?? const []).cast<String>();
+      final current = _state;
+      if (current != null && round == _round) {
+        state = HiddenHands.carryOver(current, state) ?? state;
+      }
+      final fetched = <int, List<GameCard>>{};
+      for (final h in (row['room_hands'] as List? ?? const [])) {
+        final seat = seats.indexOf(h['user_id'] as String);
+        if (seat >= 0 && h['round'] == round && h['turn'] == state.turnCount) {
+          fetched[seat] = GameStateCodec.decodeHand(h['hand']);
+        }
+      }
+      state = HiddenHands.reveal(state, fetched);
+      final needed = isHost
+          ? state.players
+          : state.players.where((p) => p.id == seats.indexOf(myUserId));
+      return (
+        state: state,
+        error: null,
+        handsMissing: !needed.every(HiddenHands.isVisible),
+      );
+    } on FormatException catch (e) {
+      return (
+        state: null,
+        error: 'Received a damaged game state ($e).',
+        handsMissing: false,
+      );
+    }
+  }
+
   void _applyRoomRow(Map<String, dynamic> row) {
+    // Resolved first: it compares the row with the current round and state.
+    final resolved = _resolveState(row);
+    _state = resolved.handsMissing ? null : resolved.state;
+    if (resolved.error != null) _error = resolved.error;
     _code = row['code'] as String? ?? _code;
     _hostId = row['host_id'] as String? ?? _hostId;
     _status = switch (row['status']) {
@@ -389,15 +494,6 @@ class SupabaseRoomSession extends RoomSession {
     _round = row['round'] as int? ?? _round;
     _seats = (row['seats'] as List? ?? const []).cast<String>();
     _notice = row['notice'] as String?;
-    final rawState = row['state'];
-    try {
-      _state = rawState is Map<String, dynamic>
-          ? GameStateCodec.decode(rawState)
-          : null;
-    } on FormatException catch (e) {
-      _state = null;
-      _error = 'Received a damaged game state ($e).';
-    }
   }
 
   // ------------------------------------------------------------ host referee
@@ -418,10 +514,34 @@ class SupabaseRoomSession extends RoomSession {
     if (seat < 0) return;
     final next = HostReferee.applyMove(s, seat, move['card_id'] as String);
     if (next == null) return;
-    await _updateRoom({
-      'state': GameStateCodec.encode(next),
-      'status': next.isGameOver ? 'round_over' : 'playing',
+    await _publishRound(next, round: _round, seats: _seats);
+  }
+
+  /// Host: saves [state] for everyone, with the hands stored separately so each
+  /// player can read only their own. The server does both in one transaction.
+  Future<void> _publishRound(
+    GameState state, {
+    required int round,
+    required List<String> seats,
+  }) async {
+    final hands = [
+      for (final p in state.players)
+        {
+          'user_id': seats[p.id],
+          'round': round,
+          'turn': state.turnCount,
+          'hand': GameStateCodec.encodeHand(p.hand),
+        },
+    ];
+    final row = await _db.rpc('publish_round', params: {
+      'p_room': _roomId,
+      'p_status': state.isGameOver ? 'round_over' : 'playing',
+      'p_round': round,
+      'p_seats': seats,
+      'p_state': GameStateCodec.encode(HiddenHands.hide(state)),
+      'p_hands': hands,
     });
+    _onRoomRow({...row as Map<String, dynamic>, 'room_hands': hands});
   }
 
   /// Host: replays moves sent while this phone was disconnected.

@@ -2,6 +2,7 @@
 // localhost: the host and every "phone" run in this process.
 import 'package:country_game/game/bot_strategy.dart';
 import 'package:country_game/models/game_settings.dart';
+import 'package:country_game/online/hidden_hands.dart';
 import 'package:country_game/online/lan/lan_client_session.dart';
 import 'package:country_game/online/lan/lan_errors.dart';
 import 'package:country_game/online/lan/lan_host_session.dart';
@@ -18,6 +19,22 @@ Future<void> waitFor(
   while (!condition()) {
     if (DateTime.now().isAfter(deadline)) fail('Timed out waiting for: $what');
     await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+}
+
+/// Every phone must know its own hand and nobody else's (the host is the
+/// referee and knows all of them).
+void expectOnlyOwnHands(RoomSession host, Iterable<RoomSession> phones) {
+  for (final phone in phones) {
+    final state = phone.gameState!;
+    for (final p in state.players) {
+      final visible = phone.isHost || p.id == phone.mySeat;
+      expect(HiddenHands.isVisible(p), visible,
+          reason: 'seat ${p.id} as seen by seat ${phone.mySeat}');
+      if (visible && state.turnCount == host.gameState!.turnCount) {
+        expect(p.hand, host.gameState!.players[p.id].hand);
+      }
+    }
   }
 }
 
@@ -130,6 +147,8 @@ void main() {
           () => all.every(
               (p) => p.status == RoomStatus.playing && p.myView != null));
 
+      expectOnlyOwnHands(host, all);
+
       // Out-of-turn moves are ignored.
       final s0 = host.gameState!;
       final idle = all.firstWhere((p) => p.mySeat != s0.currentTurnPlayerIndex);
@@ -144,6 +163,7 @@ void main() {
             all.firstWhere((p) => p.mySeat == s.currentTurnPlayerIndex);
         await waitFor(
             'mover sees turn', () => mover.gameState?.turnCount == s.turnCount);
+        expectOnlyOwnHands(host, all);
         await mover.playCard(BotStrategy.chooseDiscard(
           state: mover.myView!,
           difficulty: BotDifficulty.hard,
@@ -167,6 +187,7 @@ void main() {
           'Dee sees the room', () => dee.status == RoomStatus.playing);
       expect(dee.isInCurrentRound, isFalse);
       expect(dee.myView, isNull);
+      expect(dee.gameState!.players.any(HiddenHands.isVisible), isFalse);
 
       await host.backToLobby();
       await host.startRound();

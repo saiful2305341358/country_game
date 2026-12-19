@@ -65,6 +65,22 @@ class GameStateCodec {
     }
   }
 
+  static List<Map<String, dynamic>> encodeHand(List<GameCard> hand) =>
+      hand.map(_card).toList();
+
+  /// Throws [FormatException] when [json] is not a valid encoded hand.
+  static List<GameCard> decodeHand(Object? json) {
+    try {
+      return (json as List)
+          .map((c) => _parseCard(c as Map<String, dynamic>))
+          .toList();
+    } on FormatException {
+      rethrow;
+    } catch (e) {
+      throw FormatException('Invalid hand: $e');
+    }
+  }
+
   static Map<String, dynamic> _card(GameCard c) => <String, dynamic>{
         'id': c.id,
         'type': c.type?.name,
@@ -89,7 +105,7 @@ class GameStateCodec {
         'isHuman': p.isHuman,
         'isFemale': p.isFemale,
         'homeType': p.homeType.name,
-        'hand': p.hand.map(_card).toList(),
+        'hand': encodeHand(p.hand),
       };
 
   static GamePlayer _parsePlayer(Map<String, dynamic> j) => GamePlayer(
@@ -98,9 +114,7 @@ class GameStateCodec {
         isHuman: j['isHuman'] as bool,
         isFemale: j['isFemale'] as bool? ?? false,
         homeType: _type(j['homeType'] as String),
-        hand: List.unmodifiable(
-          (j['hand'] as List).map((c) => _parseCard(c as Map<String, dynamic>)),
-        ),
+        hand: List.unmodifiable(decodeHand(j['hand'])),
       );
 
   static Map<String, dynamic> _history(PlayedCardHistoryEntry e) =>
