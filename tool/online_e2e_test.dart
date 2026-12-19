@@ -184,6 +184,24 @@ void main() {
     await waitFor('Dee dealt in',
         () => four.every((p) => p.round == 3 && p.myView?.totalPlayers == 4));
 
+    // ---------------- a phone drops out mid-round, then its app rejoins
+    expect(four.every((p) => p.members.every((m) => m.connected)), isTrue);
+    final beaHand = bea.myView!.players[0].hand;
+    await bPhone.realtime.disconnect();
+    final others = [host, cy, dee];
+    await waitFor(
+        'others see Bea offline',
+        () => others.every(
+            (p) => p.disconnectedPlayers.map((m) => m.name).join() == 'Bea'));
+    expect(host.status, RoomStatus.playing);
+    bea.dispose();
+    final beaAgain =
+        await SupabaseRoomSession.join(host.code, 'Bea', client: bPhone);
+    expect(beaAgain.myView!.players[0].hand, beaHand,
+        reason: 'she gets her own hand back');
+    await waitFor('others see Bea back',
+        () => others.every((p) => p.disconnectedPlayers.isEmpty));
+
     // ---------------- a player leaves mid-round
     await cy.leave();
     await waitFor(
@@ -198,9 +216,10 @@ void main() {
     await waitFor(
         'room closed for everyone',
         () =>
-            bea.status == RoomStatus.closed && dee.status == RoomStatus.closed);
+            beaAgain.status == RoomStatus.closed &&
+            dee.status == RoomStatus.closed);
 
-    for (final p in [bea, dee, cy, host]) {
+    for (final p in [beaAgain, dee, cy, host]) {
       p.dispose();
     }
   }, timeout: const Timeout(Duration(minutes: 8)));

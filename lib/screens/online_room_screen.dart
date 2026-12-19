@@ -230,6 +230,7 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
 
   Widget _buildTable(GameState view) {
     final waiting = _room.waitingMembers;
+    final offline = _room.disconnectedPlayers;
     return Stack(
       children: [
         PlayingTable(
@@ -250,18 +251,29 @@ class _OnlineRoomScreenState extends State<OnlineRoomScreen> {
             setState(() => _showTutorial = true);
           },
         ),
-        if (waiting.isNotEmpty)
+        if (offline.isNotEmpty || waiting.isNotEmpty)
           Positioned(
             top: 8,
             left: 0,
             right: 0,
-            child: Center(
-              child: _Pill(
-                icon: Icons.person_add_alt_1_rounded,
-                text: '${waiting.map((m) => m.name).join(', ')} '
-                    '${waiting.length == 1 ? 'wants' : 'want'} to join · '
-                    'dealt in next round',
-              ),
+            child: Column(
+              spacing: 6,
+              children: [
+                if (offline.isNotEmpty)
+                  _Pill(
+                    icon: Icons.wifi_off_rounded,
+                    text: '${offline.map((m) => m.name).join(', ')} lost '
+                        'connection · waiting for them to come back'
+                        '${_room.isHost ? ', or stop the round in the menu' : ''}',
+                  ),
+                if (waiting.isNotEmpty)
+                  _Pill(
+                    icon: Icons.person_add_alt_1_rounded,
+                    text: '${waiting.map((m) => m.name).join(', ')} '
+                        '${waiting.length == 1 ? 'wants' : 'want'} to join · '
+                        'dealt in next round',
+                  ),
+              ],
             ),
           ),
         if (_showHistory)

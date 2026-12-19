@@ -23,7 +23,7 @@ Publishing to Google Play / the App Store is tracked separately in [RELEASE.md](
   - [ ] Offline play must keep working exactly as now, with no regressions.
   - [x] Hide other players' cards from the shared room data: each phone is sent only its own hand. Hands can still be worked out by tracking every move, because the deal (one card of each country) and all swaps are public; preventing that would need a rule change such as a random deal.
   - [ ] Online rounds are not recorded in Player Stats (to keep the offline leaderboard clean); decide whether to track online wins separately.
-  - [ ] Internet rooms: show when a player's connection drops (nearby rooms already show OFFLINE and keep the seat for 20 s; for Internet rooms the host can stop the round from the ⚙ menu).
+  - [x] Show when a player's connection drops: OFFLINE in the lobby and a notice at the table, for Internet and nearby rooms. Nearby rooms remove the player after 20 s; in Internet rooms the seat is kept until they return or the host stops the round from the ⚙ menu.
   - [ ] Nearby rooms on iPhone: automatic room discovery needs Apple's multicast entitlement; until then iPhones join with the code (which always works).
   - Room rules (decided, apply to Internet and Nearby):
     - No bots: every seat is a real player.
