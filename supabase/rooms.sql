@@ -5,7 +5,10 @@
 --
 -- Model
 --   rooms         one row per room; the host's phone is the referee and writes
---                 the authoritative game state (state jsonb) after every move.
+--                 the game state (state jsonb) after every move. Every member
+--                 reads it, so all hands in it are hidden.
+--   room_hands    the real hands; a player reads only their own row, the host
+--                 (referee) reads all of them.
 --   room_members  who is in the room (left_at is set when a player leaves).
 --   room_moves    move requests from players; only the host reads them.
 -- Every player signs in anonymously, so auth.uid() identifies each phone.
@@ -36,6 +39,16 @@ create table if not exists public.room_members (
   name      text not null check (char_length(name) between 1 and 16),
   joined_at timestamptz not null default now(),
   left_at   timestamptz,
+  primary key (room_id, user_id)
+);
+
+-- Not in the realtime publication: phones read it together with the room.
+create table if not exists public.room_hands (
+  room_id uuid not null references public.rooms (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  round   integer not null,
+  turn    integer not null,
+  hand    jsonb not null,
   primary key (room_id, user_id)
 );
 
@@ -163,6 +176,31 @@ begin
   return v_room;
 end $$;
 
+-- Host only: saves the round after a deal or a move. p_state must have all hands
+-- hidden; p_hands is [{user_id, round, turn, hand}], one entry per player. Both
+-- are written in one transaction, so readers never see them from different turns.
+create or replace function public.publish_round(
+  p_room uuid, p_status text, p_round integer, p_seats uuid[], p_state jsonb, p_hands jsonb
+)
+returns public.rooms language plpgsql security definer set search_path = '' as $$
+declare
+  v_room public.rooms;
+begin
+  update public.rooms
+     set status = p_status, round = p_round, seats = p_seats, state = p_state,
+         notice = case when round = p_round then notice end
+   where id = p_room and host_id = auth.uid() and status <> 'closed'
+  returning * into v_room;
+  if not found then raise exception 'ROOM_NOT_FOUND'; end if;
+
+  delete from public.room_hands where room_id = p_room;
+  insert into public.room_hands (room_id, user_id, round, turn, hand)
+  select p_room, h.user_id, h.round, h.turn, h.hand
+    from jsonb_to_recordset(p_hands)
+      as h(user_id uuid, round integer, turn integer, hand jsonb);
+  return v_room;
+end $$;
+
 -- Leaves a room; when the host leaves, the room is closed for everyone.
 create or replace function public.leave_room(p_room uuid)
 returns void language plpgsql security definer set search_path = '' as $$
@@ -177,6 +215,7 @@ end $$;
 
 alter table public.rooms        enable row level security;
 alter table public.room_members enable row level security;
+alter table public.room_hands   enable row level security;
 alter table public.room_moves   enable row level security;
 
 drop policy if exists "members read room" on public.rooms;
@@ -192,6 +231,12 @@ drop policy if exists "members read members" on public.room_members;
 create policy "members read members" on public.room_members
   for select to authenticated using (public.is_room_member(room_id));
 
+drop policy if exists "own hand, host reads all" on public.room_hands;
+create policy "own hand, host reads all" on public.room_hands
+  for select to authenticated
+  using ((user_id = auth.uid() and public.is_room_member(room_id))
+         or public.is_room_host(room_id));
+
 drop policy if exists "members send moves" on public.room_moves;
 create policy "members send moves" on public.room_moves
   for insert to authenticated
@@ -203,17 +248,20 @@ create policy "host and sender read moves" on public.room_moves
   using (user_id = auth.uid() or public.is_room_host(room_id));
 
 -- Only what the app needs: rooms are created/joined/left through the functions above.
-revoke all on public.rooms, public.room_members, public.room_moves from anon, authenticated;
+revoke all on public.rooms, public.room_members, public.room_hands, public.room_moves from anon, authenticated;
 grant select on public.rooms to authenticated;
 grant update (status, round, seats, state, notice) on public.rooms to authenticated;
 grant select on public.room_members to authenticated;
+grant select on public.room_hands to authenticated;
 grant select, insert (room_id, round, turn, card_id) on public.room_moves to authenticated;
 
 revoke execute on function public.create_room(text), public.join_room(text, text),
-  public.leave_room(uuid), public.is_room_member(uuid), public.is_room_host(uuid)
+  public.leave_room(uuid), public.publish_round(uuid, text, integer, uuid[], jsonb, jsonb),
+  public.is_room_member(uuid), public.is_room_host(uuid)
   from public, anon;
 grant execute on function public.create_room(text), public.join_room(text, text),
-  public.leave_room(uuid), public.is_room_member(uuid), public.is_room_host(uuid)
+  public.leave_room(uuid), public.publish_round(uuid, text, integer, uuid[], jsonb, jsonb),
+  public.is_room_member(uuid), public.is_room_host(uuid)
   to authenticated;
 
 -- ---------------------------------------------------------------- realtime
@@ -231,3 +279,6 @@ begin
     end if;
   end loop;
 end $$;
+
+-- Let the API see new tables and functions right away.
+notify pgrst, 'reload schema';

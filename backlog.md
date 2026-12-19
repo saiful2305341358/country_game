@@ -21,7 +21,7 @@ Publishing to Google Play / the App Store is tracked separately in [RELEASE.md](
   - [x] **Stage 3: Nearby rooms (Wi-Fi / hotspot)**: the same flow as Internet. The host phone runs the game server on the local network (its own hotspot or a shared Wi-Fi); the other players connect to it. Rooms use a 3-digit code, and rooms on the network are also discovered automatically. No internet data is used. Show a short hint on how to turn on and join a hotspot.
   - [ ] **Synchronized gameplay**: reuse the existing engine, cards and table. Every device sees the same moves and turn order, and moves are only accepted from the player whose turn it is.
   - [ ] Offline play must keep working exactly as now, with no regressions.
-  - [ ] Hide other players' cards from the shared room data. Today every phone receives the whole round (the app only shows your own hand), so a technical player could read other hands from network traffic. Fix: send each player only their own hand.
+  - [x] Hide other players' cards from the shared room data: each phone is sent only its own hand. Hands can still be worked out by tracking every move, because the deal (one card of each country) and all swaps are public; preventing that would need a rule change such as a random deal.
   - [ ] Online rounds are not recorded in Player Stats (to keep the offline leaderboard clean); decide whether to track online wins separately.
   - [ ] Internet rooms: show when a player's connection drops (nearby rooms already show OFFLINE and keep the seat for 20 s; for Internet rooms the host can stop the round from the ⚙ menu).
   - [ ] Nearby rooms on iPhone: automatic room discovery needs Apple's multicast entitlement; until then iPhones join with the code (which always works).

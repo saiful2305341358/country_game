@@ -5,13 +5,15 @@ import 'dart:io';
 import '../../models/game_card.dart';
 import '../../models/game_state.dart';
 import '../game_state_codec.dart';
+import '../hidden_hands.dart';
 import '../host_referee.dart';
 import '../room_session.dart';
 import 'lan_protocol.dart';
 
 /// A nearby room hosted on this phone: a WebSocket server on the local network
 /// that is also the referee (it applies moves with [HostReferee] and sends the
-/// room to every connected phone after each change).
+/// room to every connected phone after each change). Each phone is sent only its
+/// own player's hand.
 class LanHostSession extends RoomSession {
   final HttpServer _server;
   final String _code;
@@ -151,7 +153,7 @@ class LanHostSession extends RoomSession {
   Future<void> leave() async {
     if (_status == RoomStatus.closed) return;
     _status = RoomStatus.closed;
-    _broadcast({'t': LanProtocol.closed});
+    _broadcast((_) => {'t': LanProtocol.closed});
     _changed(broadcast: false);
     await _shutdown();
   }
@@ -161,7 +163,7 @@ class LanHostSession extends RoomSession {
     _disposed = true;
     if (_status != RoomStatus.closed) {
       _status = RoomStatus.closed;
-      _broadcast({'t': LanProtocol.closed});
+      _broadcast((_) => {'t': LanProtocol.closed});
     }
     _shutdown();
     super.dispose();
@@ -303,7 +305,9 @@ class LanHostSession extends RoomSession {
 
   // ------------------------------------------------------------ sync
 
-  Map<String, dynamic> _snapshot() => {
+  /// The room as sent to the phone of [userId]: other hands are hidden (all of
+  /// them for someone waiting for the next round).
+  Map<String, dynamic> _snapshotFor(String userId) => {
         't': LanProtocol.room,
         'code': _code,
         'hostId': _hostId,
@@ -321,23 +325,28 @@ class LanHostSession extends RoomSession {
               'connected': m.connected,
             },
         ],
-        'state': _state == null ? null : GameStateCodec.encode(_state!),
+        'state': _state == null
+            ? null
+            : GameStateCodec.encode(
+                HiddenHands.hide(_state!, exceptSeat: _seats.indexOf(userId)),
+              ),
       };
 
-  void _broadcast(Map<String, dynamic> message) {
-    final text = jsonEncode(message);
+  void _broadcast(Map<String, dynamic> Function(_Peer peer) messageFor) {
     for (final p in _peers) {
       final socket = p.socket;
       if (socket != null) {
         try {
-          socket.add(text);
+          socket.add(jsonEncode(messageFor(p)));
         } catch (_) {}
       }
     }
   }
 
   void _changed({bool broadcast = true}) {
-    if (broadcast && _status != RoomStatus.closed) _broadcast(_snapshot());
+    if (broadcast && _status != RoomStatus.closed) {
+      _broadcast((p) => _snapshotFor(p.id));
+    }
     if (!_disposed) notifyListeners();
   }
 

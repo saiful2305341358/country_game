@@ -22,7 +22,8 @@ Format: `- [ ] Short title — what and why`
 - [ ] **Version number.** `version: 1.0.0+1` in `pubspec.yaml`. The part after `+` (the build number) must go up with **every** upload to either store.
 
 ### Multiplayer readiness
-- [ ] **Hide other players' cards** from network data (already in backlog.md). A store reviewer will not notice, but players could cheat.
+- [x] **Hide other players' cards** from network data.
+- [ ] **Run the updated `supabase/rooms.sql`** in the Supabase SQL Editor before releasing: Internet rooms need its `room_hands` table and `publish_round` function.
 - [x] **"Online Multiplayer — COMING SOON" on the home screen.** Apple often rejects apps that show unfinished features (guideline 2.1). Hidden: set `MainMenuScreen.showOnlineMultiplayer` to `true` in `lib/screens/main_menu_screen.dart` to show it again once the feature exists.
 - [ ] **Supabase free plan pauses a project after about 1 week without use.** While it is paused, Internet rooms fail. Before launch, either upgrade to a paid plan or make sure the project is used regularly. Also check the free-plan limits (Realtime connections, database size).
 - [ ] **Supabase abuse protection.** Anyone can sign in anonymously. In the Supabase dashboard, turn on CAPTCHA for anonymous sign-ins (Authentication → Attack Protection) or keep the rate limits low.

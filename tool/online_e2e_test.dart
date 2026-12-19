@@ -8,6 +8,7 @@
 
 import 'package:country_game/game/bot_strategy.dart';
 import 'package:country_game/models/game_settings.dart';
+import 'package:country_game/online/hidden_hands.dart';
 import 'package:country_game/online/room_session.dart';
 import 'package:country_game/online/supabase_config.dart';
 import 'package:country_game/online/supabase_room_session.dart';
@@ -37,6 +38,22 @@ Future<void> waitFor(
   }
 }
 
+/// Every phone must know its own hand and nobody else's (the host is the
+/// referee and knows all of them).
+void expectOnlyOwnHands(RoomSession host, Iterable<RoomSession> phones) {
+  for (final phone in phones) {
+    final state = phone.gameState!;
+    for (final p in state.players) {
+      final visible = phone.isHost || p.id == phone.mySeat;
+      expect(HiddenHands.isVisible(p), visible,
+          reason: 'seat ${p.id} as seen by seat ${phone.mySeat}');
+      if (visible && state.turnCount == host.gameState!.turnCount) {
+        expect(p.hand, host.gameState!.players[p.id].hand);
+      }
+    }
+  }
+}
+
 /// Plays the current round to the end; every move is made on the phone whose
 /// turn it is, using what that phone sees.
 Future<int> playRound(
@@ -49,6 +66,7 @@ Future<int> playRound(
     );
     await waitFor('mover sees turn ${s.turnCount}',
         () => mover.gameState?.turnCount == s.turnCount);
+    expectOnlyOwnHands(host, all);
     final view = mover.myView!;
     expect(view.isHumanTurn, isTrue, reason: 'mover should see its own turn');
     final card = BotStrategy.chooseDiscard(
@@ -66,8 +84,8 @@ Future<int> playRound(
 
 void main() {
   test('phones create, join and play rounds over Supabase', () async {
-    final host =
-        await SupabaseRoomSession.create('Host', client: await newPhone());
+    final hostPhone = await newPhone();
+    final host = await SupabaseRoomSession.create('Host', client: hostPhone);
     expect(host.code, matches(RegExp(r'^\d{3}$')));
     expect(host.isHost, isTrue);
 
@@ -113,6 +131,20 @@ void main() {
       expect(p.myView!.players[0].hand.length, 3);
     }
 
+    // The server itself refuses to hand out other players' cards.
+    Future<Set<String>> readableHands(SupabaseClient phone) async => {
+          for (final r in await phone.from('room_hands').select('user_id'))
+            r['user_id'] as String,
+        };
+    expect(await readableHands(bPhone), {bea.myUserId});
+    expect(await readableHands(hostPhone), host.seats.toSet());
+    final shared = await bPhone.from('rooms').select('state').single();
+    for (final p in host.gameState!.players) {
+      for (final c in p.hand) {
+        expect(shared['state'].toString(), isNot(contains('id: ${c.id},')));
+      }
+    }
+
     // Moving out of turn is ignored.
     final s0 = host.gameState!;
     final notMyTurn = all.firstWhere(
@@ -143,6 +175,7 @@ void main() {
     expect(dee.isInCurrentRound, isFalse);
     expect(dee.status, RoomStatus.playing);
     expect(dee.myView, isNull, reason: 'waiting players do not see the table');
+    expect(dee.gameState?.players.any(HiddenHands.isVisible) ?? false, isFalse);
 
     // Next round deals Dee in (4 players -> 4-card set).
     await host.backToLobby();

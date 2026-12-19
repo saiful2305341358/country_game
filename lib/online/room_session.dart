@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/game_card.dart';
 import '../models/game_state.dart';
+import 'hidden_hands.dart';
 import 'host_referee.dart';
 import 'seat_view.dart';
 
@@ -45,7 +46,9 @@ abstract class RoomSession extends ChangeNotifier {
   /// User ids of this round's players, by seat. Empty in the lobby.
   List<String> get seats;
 
-  /// The shared state of the current round, or null in the lobby.
+  /// The current round as this phone knows it, or null in the lobby. Only the
+  /// host has every hand; elsewhere other players' cards are placeholders (see
+  /// [HiddenHands]).
   GameState? get gameState;
 
   /// The last room event shown to everyone (e.g. "Sara left").
