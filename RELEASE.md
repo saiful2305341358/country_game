@@ -23,11 +23,11 @@ Format: `- [ ] Short title — what and why`
 
 ### Multiplayer readiness
 - [x] **Hide other players' cards** from network data.
-- [ ] **Run the updated `supabase/rooms.sql`** in the Supabase SQL Editor before releasing: Internet rooms need its `room_hands` table and `publish_round` function.
+- [ ] **Run the updated `supabase/rooms.sql`** in the Supabase SQL Editor before releasing: Internet rooms need its `room_hands` table and `publish_round` function, and it starts the hourly cleanup. Afterwards, check that `select jobname, active from cron.job;` lists `cleanup-rooms`.
 - [x] **"Online Multiplayer — COMING SOON" on the home screen.** Apple often rejects apps that show unfinished features (guideline 2.1). Hidden: set `MainMenuScreen.showOnlineMultiplayer` to `true` in `lib/screens/main_menu_screen.dart` to show it again once the feature exists.
 - [ ] **Supabase free plan pauses a project after about 1 week without use.** While it is paused, Internet rooms fail. Before launch, either upgrade to a paid plan or make sure the project is used regularly. Also check the free-plan limits (Realtime connections, database size).
 - [ ] **Supabase abuse protection.** Anyone can sign in anonymously. In the Supabase dashboard, turn on CAPTCHA for anonymous sign-ins (Authentication → Attack Protection) or keep the rate limits low.
-- [ ] **Clean up old rooms.** Add a scheduled job (Supabase `pg_cron`) that deletes rooms and moves older than one day, so the database does not keep growing.
+- [x] **Clean up old rooms.** `supabase/rooms.sql` schedules an hourly job (`pg_cron`): rooms unused for 12 hours are closed, and rooms closed for a day are deleted with their players, hands and moves. It starts once that file has been run in the SQL Editor. Anonymous sign-ins (`auth.users`) are not deleted.
 
 ### Privacy and legal
 - [ ] **Privacy policy web page.** Both stores require a public URL. It must say:
